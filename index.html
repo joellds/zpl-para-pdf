@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- Privacidade: esta página não pode fazer NENHUMA conexão de rede. Tudo roda no navegador. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZPL para PDF</title>
+<style>
+  :root { --b:#d0d4da; --fg:#1f2328; --mut:#5c6470; --acc:#1a7f37; --bg:#f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width: 620px; margin: 24px auto; background:#fff; border:1px solid var(--b); border-radius:10px; padding: 20px 22px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--mut); margin: 0 0 16px; font-size: 13px; }
+  #drop { border: 2px dashed var(--b); border-radius: 8px; padding: 18px; text-align: center; cursor: pointer; color: var(--mut); }
+  #drop.over { border-color: var(--acc); background: #eef8f0; }
+  #drop b { color: var(--fg); }
+  .row { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 8px; margin: 10px 0; }
+  .row > label:first-child { color: var(--fg); }
+  select, input[type=text] { font: inherit; padding: 4px 6px; border:1px solid var(--b); border-radius:5px; background:#fff; }
+  input.num { width: 64px; }
+  .inline { display:flex; align-items:center; gap:6px; flex-wrap: wrap; }
+  .hint { color: var(--mut); font-size: 13px; }
+  hr { border: 0; border-top: 1px solid var(--b); margin: 14px 0; }
+  button { width: 100%; font: inherit; font-weight: 600; padding: 10px; border-radius: 6px; border: 1px solid #1a7f37; background: var(--acc); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  progress { width: 100%; height: 14px; margin-top: 10px; }
+  #status { white-space: pre-wrap; font-size: 13px; margin-top: 8px; }
+  #links a { display:block; margin-top: 4px; }
+  #preview { margin-top: 12px; max-width: 100%; max-height: 360px; border: 1px solid var(--b); display: none; image-rendering: pixelated; }
+  footer { text-align:center; color: var(--mut); font-size: 12px; margin: 10px 0 30px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ZPL para PDF</h1>
+  <p class="sub">Converte etiquetas ZPL/TXT em PDF para imprimir em qualquer impressora. Sem limite de páginas.
+    <b>Os arquivos não saem do seu computador</b>: a conversão acontece toda no navegador.</p>
+
+  <div id="drop" tabindex="0">
+    <b>Clique para escolher</b> ou arraste aqui o(s) arquivo(s) .txt / .zpl
+    <div id="fileinfo" class="hint"></div>
+  </div>
+  <input type="file" id="file" accept=".txt,.zpl,.prn,text/plain" multiple hidden>
+
+  <hr>
+  <div class="row"><label for="dens">Densidade da impressora:</label>
+    <select id="dens">
+      <option value="6">6 dpmm (152 dpi)</option>
+      <option value="8" selected>8 dpmm (203 dpi)</option>
+      <option value="12">12 dpmm (300 dpi)</option>
+      <option value="24">24 dpmm (600 dpi)</option>
+    </select></div>
+  <div class="row"><label for="preset">Tamanho de cada etiqueta:</label>
+    <select id="preset"></select></div>
+  <div class="row"><span></span>
+    <div class="inline">Largura <input type="text" id="w" class="num"> x Altura <input type="text" id="h" class="num">
+      <select id="unit"><option>mm</option><option selected>cm</option><option>pol</option></select></div></div>
+  <div class="row"><span>Colunas no rolo:</span>
+    <div class="inline">
+      <label><input type="radio" name="cols" value="1" checked> 1</label>
+      <label><input type="radio" name="cols" value="2"> 2</label>
+      <label><input type="radio" name="cols" value="3"> 3</label>
+      &nbsp; Espaço entre colunas <input type="text" id="gap" class="num" value="2"> mm
+    </div></div>
+  <div class="row"><span></span><span id="pageinfo" class="hint"></span></div>
+  <div class="row"><label for="rot">Rotação:</label>
+    <select id="rot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
+  <hr>
+  <button id="go">Converter para PDF</button>
+  <progress id="prog" value="0" max="1"></progress>
+  <div id="status">Selecione o arquivo e clique em Converter.</div>
+  <div id="links"></div>
+  <canvas id="preview" title="Prévia da primeira página"></canvas>
+</main>
+<footer>Para imprimir: abra o PDF, escolha o papel do tamanho da etiqueta e escala 100% (tamanho real).<br>
+  Desenvolvido por <a href="https://github.com/joellds" target="_blank" rel="noopener noreferrer">joellds</a></footer>
+
+<script>
+"use strict";
+/* =====================================================================
+   Renderizador ZPL -> PDF (100% no navegador, sem rede)
+   Suporta: ^XA ^XZ ^FO ^FT ^FS ^FD ^FV ^FH ^FR ^FB ^FX ^A ^CF ^CI ^LH ^LS ^FW ^BY ^BC ^BQ ^GB ^GF ^PQ
+   ===================================================================== */
+
+// ---------- calibração (igual à versão desktop) ----------
+const F0_SIZE = 1.03, F0_BASE = 0.715, F0_WIDTH = 0.99;
+const NARROW_RATIO = 0.8204;      // Arial Narrow Bold / Arial Bold
+let FONT0_FAMILY = '"Arial Narrow"', F0_X = 1;
+const MONO_FAMILY = 'Consolas, "Courier New", monospace';
+const BITMAP_FONTS = { A:[9,5], B:[11,7], C:[18,10], D:[18,10], E:[28,15], F:[26,13], G:[60,40], H:[21,13] };
+
+function detectFonts() {
+  const c = document.createElement("canvas").getContext("2d");
+  const t = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 abcdefghijklmnopqrstuvwxyz";
+  c.font = "bold 100px monospace"; const mono = c.measureText(t).width;
+  c.font = 'bold 100px "Arial Narrow", monospace'; const nar = c.measureText(t).width;
+  if (Math.abs(nar - mono) < 1) {  // Arial Narrow não instalada: usa Arial/Helvetica comprimida
+    FONT0_FAMILY = 'Arial, Helvetica, "Liberation Sans", sans-serif';
+    F0_X = NARROW_RATIO;
+  }
+}
+
+const toInt = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.trunc(n) : d; };
+function mkCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+  return c;
+}
+
+// ---------- Code 128 ----------
+const C128 = ("212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 " +
+  "112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 " +
+  "311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 " +
+  "112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 " +
+  "313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 " +
+  "314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 " +
+  "122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 " +
+  "124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 " +
+  "114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112").split(" ");
+
+function c128char(ch, subset, vals) {
+  const o = ch.charCodeAt(0);
+  if (subset === "A") vals.push(o >= 32 && o < 96 ? o - 32 : (o < 32 ? o + 64 : 0));
+  else vals.push(o >= 32 && o < 128 ? o - 32 : 0);
+}
+function code128Auto(data) {
+  const vals = []; let subset = null, i = 0; const n = data.length;
+  const isD = c => c >= "0" && c <= "9";
+  while (i < n) {
+    let run = 0; while (i + run < n && isD(data[i + run])) run++;
+    if (run >= 4 || (run === n - i && run >= 2 && run % 2 === 0)) {
+      if (run % 2) {
+        if (subset === null) { vals.push(104); subset = "B"; } else if (subset !== "B") { vals.push(100); subset = "B"; }
+        c128char(data[i], "B", vals); i++; run--;
+      }
+      if (subset === null) vals.push(105); else if (subset !== "C") vals.push(99);
+      subset = "C";
+      for (let k = 0; k < run; k += 2) vals.push(parseInt(data.substr(i + k, 2), 10));
+      i += run;
+    } else {
+      if (subset === null) vals.push(104); else if (subset !== "B") vals.push(100);
+      subset = "B"; c128char(data[i], "B", vals); i++;
+    }
+  }
+  if (!vals.length) vals.push(104);
+  return [vals, data];
+}
+function code128Values(data, mode) {
+  if (mode === "A" && !data.startsWith(">")) return code128Auto(data);
+  if (mode === "D" && !data.startsWith(">;>8")) data = ">;>8" + data;
+  const vals = [], human = []; let i = 0, subset;
+  const start = s => { subset = s; vals.push({ A:103, B:104, C:105 }[s]); };
+  if (data.startsWith(">9")) { start("A"); i = 2; }
+  else if (data.startsWith(">:")) { start("B"); i = 2; }
+  else if (data.startsWith(">;")) { start("C"); i = 2; }
+  else start("B");
+  while (i < data.length) {
+    const ch = data[i];
+    if (ch === ">" && i + 1 < data.length) {
+      const nx = data[i + 1]; i += 2;
+      if (nx === "5") { if (subset !== "C") { vals.push(99); subset = "C"; } }
+      else if (nx === "6") { if (subset !== "B") { vals.push(100); subset = "B"; } }
+      else if (nx === "7") { if (subset !== "A") { vals.push(101); subset = "A"; } }
+      else if (nx === "8") vals.push(102);
+      else if (nx === "0") { c128char(">", subset, vals); human.push(">"); }
+      else if (nx === "<") { c128char("<", subset, vals); human.push("<"); }
+      continue;
+    }
+    if (subset === "C") {
+      const pair = data.substr(i, 2);
+      if (pair.length === 2 && /^\d\d$/.test(pair)) { vals.push(parseInt(pair, 10)); human.push(pair); i += 2; }
+      else { vals.push(100); subset = "B"; }
+      continue;
+    }
+    c128char(ch, subset, vals); human.push(ch); i++;
+  }
+  return [vals, human.join("")];
+}
+function code128Modules(vals) {
+  let chk = vals[0];
+  for (let k = 1; k < vals.length; k++) chk += k * vals[k];
+  const seq = vals.concat([chk % 103, 106]), mods = [];
+  for (const v of seq) { let bar = true; for (const w of C128[v]) { for (let j = 0; j < +w; j++) mods.push(bar); bar = !bar; } }
+  return mods;
+}
+
+// ---------- QR Code (codificador próprio, modos numérico/alfanumérico/byte) ----------
+const QR = (() => {
+  const ECC_CW = [
+    [-1,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+    [-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28],
+    [-1,13,22,18,26,18,24,18,22,20,24,28,26,24,20,30,24,28,28,26,30,28,30,30,30,30,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+    [-1,17,28,22,16,22,28,26,26,24,28,24,28,22,24,24,30,28,28,26,28,30,24,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30]];
+  const NBLK = [
+    [-1,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25],
+    [-1,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49],
+    [-1,1,1,2,2,4,4,6,6,8,8,8,10,12,16,12,17,16,18,21,20,23,23,25,27,29,34,34,35,38,40,43,45,48,51,53,56,59,62,65,68],
+    [-1,1,1,2,4,4,4,5,6,8,8,11,11,16,16,18,16,19,21,25,25,25,34,30,32,35,37,40,42,45,48,51,54,57,60,63,66,70,74,77,81]];
+  const ECL = { L:0, M:1, Q:2, H:3 }, ECL_FMT = [1, 0, 3, 2];
+  const ALNUM = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+  function rawModules(v) {
+    let r = (16 * v + 128) * v + 64;
+    if (v >= 2) { const na = Math.floor(v / 7) + 2; r -= (25 * na - 10) * na - 55; if (v >= 7) r -= 36; }
+    return r;
+  }
+  const dataCW = (v, e) => Math.floor(rawModules(v) / 8) - ECC_CW[e][v] * NBLK[e][v];
+  function gfMul(x, y) { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; } return z & 0xff; }
+  function rsDivisor(deg) {
+    const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < r.length; j++) { r[j] = gfMul(r[j], root); if (j + 1 < r.length) r[j] ^= r[j + 1]; }
+      root = gfMul(root, 2);
+    }
+    return r;
+  }
+  function rsRemainder(data, div) {
+    const r = new Array(div.length).fill(0);
+    for (const b of data) { const f = b ^ r.shift(); r.push(0); for (let i = 0; i < r.length; i++) r[i] ^= gfMul(div[i], f); }
+    return r;
+  }
+
+  function encodeSegment(bytes, str) {
+    // escolhe o modo mais compacto para o conjunto inteiro
+    if (/^\d+$/.test(str)) return { mode: 1, cc: [10, 12, 14], n: str.length, write(bb) {
+      for (let i = 0; i < str.length; i += 3) { const g = str.substr(i, 3); bb(parseInt(g, 10), g.length * 3 + 1); } } };
+    if ([...str].every(c => ALNUM.includes(c)) && str.length) return { mode: 2, cc: [9, 11, 13], n: str.length, write(bb) {
+      let i = 0; for (; i + 1 < str.length; i += 2) bb(ALNUM.indexOf(str[i]) * 45 + ALNUM.indexOf(str[i + 1]), 11);
+      if (i < str.length) bb(ALNUM.indexOf(str[i]), 6); } };
+    return { mode: 4, cc: [8, 16, 16], n: bytes.length, write(bb) { for (const b of bytes) bb(b, 8); } };
+  }
+
+  function encode(text, eclChar) {
+    const e = ECL[eclChar] ?? 2;
+    const bytes = Array.from(new TextEncoder().encode(text));
+    const seg = encodeSegment(bytes, text);
+    let ver, bits;
+    for (ver = 1; ver <= 40; ver++) {
+      const ccBits = seg.cc[ver <= 9 ? 0 : ver <= 26 ? 1 : 2];
+      if (seg.n >= (1 << ccBits)) continue;
+      bits = [];
+      const bb = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+      bb(seg.mode, 4); bb(seg.n, ccBits); seg.write(bb);
+      if (bits.length <= dataCW(ver, e) * 8) break;
+    }
+    if (ver > 40) throw new Error("dados grandes demais para QR Code");
+    const cap = dataCW(ver, e) * 8;
+    for (let i = 0; i < 4 && bits.length < cap; i++) bits.push(0);
+    while (bits.length % 8) bits.push(0);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) { let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j]; data.push(b); }
+    for (let pad = 0xec; data.length < cap / 8; pad ^= 0xec ^ 0x11) data.push(pad);
+
+    // blocos + correção de erro + intercalação
+    const nb = NBLK[e][ver], eccLen = ECC_CW[e][ver], rawCW = Math.floor(rawModules(ver) / 8);
+    const nShort = nb - rawCW % nb, shortLen = Math.floor(rawCW / nb), div = rsDivisor(eccLen);
+    const blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const dat = data.slice(k, k + shortLen - eccLen + (i < nShort ? 0 : 1)); k += dat.length;
+      const ecc = rsRemainder(dat, div);
+      if (i < nShort) dat.push(0);
+      blocks.push(dat.concat(ecc));
+    }
+    const cw = [];
+    for (let i = 0; i < blocks[0].length; i++)
+      for (let j = 0; j < blocks.length; j++)
+        if (i !== shortLen - eccLen || j >= nShort) cw.push(blocks[j][i]);
+
+    // matriz
+    const size = ver * 4 + 17;
+    const mod = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, d) => { mod[y][x] = d; fn[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const finder = (cx, cy) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+      if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4); } };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    if (ver > 1) {
+      const na = Math.floor(ver / 7) + 2;
+      const step = ver === 32 ? 26 : Math.ceil((ver * 4 + 4) / (na * 2 - 2)) * 2;
+      const pos = [6]; for (let p = size - 7; pos.length < na; p -= step) pos.splice(1, 0, p);
+      for (let i = 0; i < na; i++) for (let j = 0; j < na; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+          set(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
+    const drawFormat = mask => {
+      const d = (ECL_FMT[e] << 3) | mask; let r = d;
+      for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412, g = i => ((b >>> i) & 1) !== 0;
+      for (let i = 0; i <= 5; i++) set(8, i, g(i));
+      set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, g(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, g(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, g(i));
+      set(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (ver >= 7) {
+      let r = ver; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+      const b = (ver << 12) | r;
+      for (let i = 0; i < 18; i++) { const bit = ((b >>> i) & 1) !== 0, a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, bit); set(c, a, bit); }
+    }
+    // dados
+    let bi = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - v : v;
+        if (!fn[y][x] && bi < cw.length * 8) { mod[y][x] = ((cw[bi >>> 3] >>> (7 - (bi & 7))) & 1) !== 0; bi++; }
+      }
+    }
+    const maskFn = [
+      (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x, y) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+      (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+    const applyMask = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && maskFn[m](x, y)) mod[y][x] = !mod[y][x]; };
+    const penalty = () => {
+      let p = 0, dark = 0;
+      const line = get => {
+        let run = 1, prev = get(0), s = "";
+        for (let i = 0; i < size; i++) { const c = get(i); s += c ? "1" : "0";
+          if (i > 0) { if (c === prev) { run++; if (run === 5) p += 3; else if (run > 5) p++; } else { run = 1; prev = c; } } }
+        for (const pat of ["10111010000", "00001011101"]) { let k = s.indexOf(pat); while (k !== -1) { p += 40; k = s.indexOf(pat, k + 1); } }
+      };
+      for (let y = 0; y < size; y++) line(i => mod[y][i]);
+      for (let x = 0; x < size; x++) line(i => mod[i][x]);
+      for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) {
+        const c = mod[y][x]; if (c === mod[y][x + 1] && c === mod[y + 1][x] && c === mod[y + 1][x + 1]) p += 3; }
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (mod[y][x]) dark++;
+      p += Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+      return p;
+    };
+    let best = 0, bestP = Infinity;
+    for (let m = 0; m < 8; m++) { applyMask(m); drawFormat(m); const p = penalty(); if (p < bestP) { bestP = p; best = m; } applyMask(m); }
+    applyMask(best); drawFormat(best);
+    return mod;
+  }
+  return { encode };
+})();
+
+// ---------- ^GF ----------
+async function inflate(bytes) {
+  const ds = new DecompressionStream("deflate");
+  const buf = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
+  return new Uint8Array(buf);
+}
+async function decodeGF(fmt, rowBytes, data) {
+  rowBytes = Math.max(1, rowBytes);
+  data = data.trim();
+  let raw = null;
+  const m = data.match(/^:(Z64|B64):([^:]*)/);
+  if (m) {
+    const b = Uint8Array.from(atob(m[2].replace(/\s/g, "")), c => c.charCodeAt(0));
+    raw = m[1] === "Z64" ? await inflate(b) : b;
+  } else if (fmt === "B" || fmt === "C") {
+    raw = Uint8Array.from(data, c => c.charCodeAt(0) & 255);
+  } else {
+    const rowLen = rowBytes * 2, rows = [];
+    let cur = "", prev = null, count = 0;
+    for (const ch of data) {
+      if (" \r\n\t".includes(ch)) continue;
+      if (ch >= "G" && ch <= "Y") { count += ch.charCodeAt(0) - 70; continue; }
+      if (ch >= "g" && ch <= "z") { count += (ch.charCodeAt(0) - 102) * 20; continue; }
+      if (ch === ",") { cur = cur.padEnd(rowLen, "0"); count = 0; }
+      else if (ch === "!") { cur = cur.padEnd(rowLen, "F"); count = 0; }
+      else if (ch === ":") { if (prev !== null) rows.push(prev); count = 0; continue; }
+      else if (/[0-9A-Fa-f]/.test(ch)) { cur += ch.toUpperCase().repeat(count || 1); count = 0; }
+      else continue;
+      while (cur.length >= rowLen) { prev = cur.slice(0, rowLen); rows.push(prev); cur = cur.slice(rowLen); }
+    }
+    if (cur) rows.push(cur.padEnd(rowLen, "0"));
+    const hex = rows.join("");
+    raw = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < raw.length; i++) raw[i] = parseInt(hex.substr(i * 2, 2), 16);
+  }
+  const height = Math.max(1, Math.floor(raw.length / rowBytes)), width = rowBytes * 8;
+  const c = mkCanvas(width, height), ctx = c.getContext("2d");
+  const img = ctx.createImageData(width, height), d = img.data;
+  for (let y = 0; y < height; y++) for (let xb = 0; xb < rowBytes; xb++) {
+    const byte = raw[y * rowBytes + xb] || 0;
+    for (let bit = 0; bit < 8; bit++) if (byte & (0x80 >> bit)) {
+      const o = (y * width + xb * 8 + bit) * 4; d[o] = d[o + 1] = d[o + 2] = 255; d[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+// ---------- tokenização ----------
+function tokenize(z) {
+  const out = []; let i = 0; const n = z.length;
+  while (i < n) {
+    const ch = z[i];
+    if (ch !== "^" && ch !== "~") { i++; continue; }
+    if (i + 1 >= n) break;
+    let cmd, j;
+    if (ch === "^" && z[i + 1].toUpperCase() === "A") { cmd = "^A"; j = i + 2; }
+    else { cmd = ch + z.substr(i + 1, 2).toUpperCase(); j = i + 3; }
+    let k;
+    if (cmd === "^FD" || cmd === "^FV") {
+      k = z.indexOf("^FS", j); const k2 = z.indexOf("^XZ", j);
+      if (k === -1 || (k2 !== -1 && k2 < k)) k = k2 !== -1 ? k2 : n;
+    } else if (cmd === "^FX") { k = z.indexOf("^", j); if (k === -1) k = n; }
+    else { k = j; while (k < n && z[k] !== "^" && z[k] !== "~") k++; }
+    let p = z.slice(j, k);
+    p = (cmd === "^FD" || cmd === "^FV") ? p.replace(/[\r\n]+$/, "") : p.trim();
+    out.push([cmd, p]); i = k;
+  }
+  return out;
+}
+function splitLabels(z) {
+  const labels = []; let cur = null;
+  for (const t of tokenize(z)) {
+    if (t[0] === "^XA") cur = [];
+    else if (t[0] === "^XZ") { if (cur) labels.push(cur); cur = null; }
+    else if (cur) cur.push(t);
+  }
+  if (cur && cur.length) labels.push(cur);
+  return labels;
+}
+
+// ---------- desenho ----------
+// Máscaras: canvas com tinta branca opaca sobre fundo transparente.
+function tint(mask, color) {
+  const c = mkCanvas(mask.width, mask.height), x = c.getContext("2d");
+  x.drawImage(mask, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+function put(ctx, mask, x, y, reverse, white) {
+  x = Math.round(x); y = Math.round(y);
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  if (reverse) { ctx.globalCompositeOperation = "difference"; ctx.drawImage(mask, x, y); }
+  else ctx.drawImage(tint(mask, white ? "#fff" : "#000"), x, y);
+  ctx.restore();
+}
+function rotateMask(m, o) {
+  if (o === "N" || !"RIB".includes(o)) return m;
+  const sw = o === "I" ? m.width : m.height, sh = o === "I" ? m.height : m.width;
+  const c = mkCanvas(sw, sh), x = c.getContext("2d");
+  x.imageSmoothingEnabled = false;
+  if (o === "R") { x.translate(sw, 0); x.rotate(Math.PI / 2); }
+  else if (o === "I") { x.translate(sw, sh); x.rotate(Math.PI); }
+  else { x.translate(0, sh); x.rotate(-Math.PI / 2); }
+  x.drawImage(m, 0, 0);
+  return c;
+}
+const textPad = h => Math.ceil(Math.max(1, h) * 0.25);
+const measureCtx = mkCanvas(1, 1).getContext("2d");
+function fontSpec(font, h) {
+  const bitmap = font !== "0" && BITMAP_FONTS[font];
+  const size = Math.max(1, Math.round(h * F0_SIZE));
+  return { bitmap, css: `bold ${size}px ${bitmap ? MONO_FAMILY : FONT0_FAMILY}` };
+}
+function textScale(text, font, h, w) {
+  const fs = fontSpec(font, h); measureCtx.font = fs.css;
+  const tw = Math.max(1, measureCtx.measureText(text).width);
+  const sx = fs.bitmap ? (text ? (w * Math.max(1, text.length)) / tw : 1) : (w / h) * F0_WIDTH * F0_X;
+  return { fs, tw, sx };
+}
+const textWidth = (text, font, h, w) => { const s = textScale(text, font, Math.max(1, h), Math.max(1, w)); return Math.round(s.tw * s.sx); };
+function textMask(text, font, h, w, pad = true) {
+  h = Math.max(1, h); w = Math.max(1, w);
+  const { fs, tw, sx } = textScale(text, font, h, w);
+  const pd = pad ? textPad(h) : 0;
+  const c = mkCanvas(Math.ceil(tw * sx) + 2, h + 2 * pd), x = c.getContext("2d");
+  x.font = fs.css; x.fillStyle = "#fff"; x.textBaseline = "alphabetic";
+  x.scale(sx, 1); x.fillText(text, 0, pd + h * F0_BASE);
+  return c;
+}
+
+class Renderer {
+  constructor(dpmm, W, H) { this.dpmm = dpmm; this.W = W; this.H = H; this.unsupported = new Set(); this.encoding = "windows-1252"; }
+
+  renderText(ctx, st, text) {
+    const { font, fh: h, fw: w, orient: o, fb } = st;
+    let mask;
+    if (fb) {
+      const [bw, maxl, spacing, just] = fb;
+      const lines = [];
+      for (const para of text.replace(/\\&/g, "\n").split("\n")) {
+        let cur = "";
+        for (const wd of para.split(" ")) {
+          const cand = cur ? cur + " " + wd : wd;
+          if (cur && textWidth(cand, font, h, w) > bw) { lines.push(cur); cur = wd; } else cur = cand;
+        }
+        lines.push(cur);
+      }
+      if (lines.length > maxl) lines.splice(maxl - 1, lines.length, lines.slice(maxl - 1).join(" "));
+      const lh = h + spacing, pd = textPad(h);
+      const block = mkCanvas(Math.max(1, bw), Math.max(1, lh * lines.length - spacing) + 2 * pd), bx = block.getContext("2d");
+      lines.forEach((ln, k) => {
+        const m = textMask(ln, font, h, w), mw = m.width - 2;
+        const x = just === "C" ? Math.floor((bw - mw) / 2) : just === "R" ? bw - mw : 0;
+        bx.drawImage(m, x, k * lh);
+      });
+      mask = block;
+    } else mask = textMask(text, font, h, w);
+    const pd = textPad(h), bodyH = mask.height - 2 * pd;
+    mask = rotateMask(mask, o);
+    let x = st.x, y = st.y;
+    if (st.ft && o === "N") y = y - Math.round(h * F0_BASE) - (bodyH - h);
+    if (o === "N" || o === "I") y -= pd; else x -= pd;
+    put(ctx, mask, x, y, st.fr);
+  }
+
+  renderCode128(ctx, st, data) {
+    const p = st.bc, o = (p[0] || st.fwDefault).toUpperCase();
+    const h = p.length > 1 ? toInt(p[1], st.byH) || st.byH : st.byH;
+    const interp = (p[2] || "Y").toUpperCase() === "Y", above = (p[3] || "N").toUpperCase() === "Y";
+    const mode = (p[5] || "N").toUpperCase();
+    const [vals, human] = code128Values(data, mode), mods = code128Modules(vals), mw = st.byW;
+    const width = mods.length * mw;
+    let hm = null, th = 0;
+    if (interp && human) {
+      const fh = Math.max(10, Math.round(mw * 9));
+      hm = textMask(human, "D", fh, Math.max(1, Math.trunc(fh * 0.55)), false); th = hm.height + 2;
+    }
+    const m = mkCanvas(width, h + th), x = m.getContext("2d"); x.fillStyle = "#fff";
+    const by0 = above ? th : 0;
+    mods.forEach((b, i) => { if (b) x.fillRect(i * mw, by0, mw, h); });
+    if (hm) x.drawImage(hm, Math.floor((width - hm.width) / 2), above ? 0 : h + 2);
+    let px = st.x, py = st.y; if (st.ft) py -= h;
+    put(ctx, rotateMask(m, o), px, py, st.fr);
+  }
+
+  renderQR(ctx, st, data) {
+    const p = st.bq;
+    let mag = p.length > 2 ? toInt(p[2], 0) : 0;
+    if (!mag) mag = this.dpmm <= 6 ? 1 : this.dpmm <= 8 ? 2 : 3;
+    let ecc = "Q", payload = data;
+    const m = data.match(/^([HQML])?([AM])?,([\s\S]*)$/);
+    if (m) {
+      ecc = m[1] || "Q"; payload = m[3];
+      if (m[2] === "M" && payload) { const c = payload[0]; if (c === "B") payload = payload.slice(5); else if ("NAK".includes(c)) payload = payload.slice(1); }
+    }
+    const mat = QR.encode(payload, ecc), n = mat.length;
+    const c = mkCanvas(n * mag, n * mag), x = c.getContext("2d"); x.fillStyle = "#fff";
+    for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) if (mat[r][q]) x.fillRect(q * mag, r * mag, mag, mag);
+    let px = st.x, py = st.y;
+    if (st.ft) py -= n * mag; else py += 10;  // deslocamento padrão da Zebra para ^BQ com ^FO
+    put(ctx, c, px, py, st.fr);
+  }
+
+  unhex(s, ind, enc) {
+    const out = [];
+    for (let i = 0; i < s.length;) {
+      if (s[i] === ind && /^[0-9A-Fa-f]{2}$/.test(s.substr(i + 1, 2))) { out.push(parseInt(s.substr(i + 1, 2), 16)); i += 3; }
+      else {
+        if (enc === "utf-8") out.push(...new TextEncoder().encode(s[i]));
+        else { const cc = s.charCodeAt(i); out.push(cc < 256 ? cc : 63); }
+        i++;
+      }
+    }
+    return new TextDecoder(enc).decode(new Uint8Array(out));
+  }
+
+  async renderLabel(cmds) {
+    this.copies = 1;
+    const canvas = mkCanvas(this.W, this.H), ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const st = { lh: [0, 0], ls: 0, x: 0, y: 0, ft: false, fr: false, font: "0", fh: 9, fw: 5, fwDefault: "N",
+      orient: "N", fb: null, byW: 2, byH: 10, bc: null, bq: null, hexind: null, data: null };
+    let enc = this.encoding;
+    const reset = () => Object.assign(st, { ft: false, fr: false, hexind: null, fb: null, bc: null, bq: null, data: null, orient: st.fwDefault });
+    const IGN = new Set(["^FX","^MC","^PW","^LL","^PR","^MD","^MN","^MT","^MM","^PO","^LR","^JM","^MU","^LT","~SD","~TA","~JS","^PM","^PF","^FN","^JU","^MF","^XB","^SZ","^CC","^CT","^CD","^BZ"]);
+    for (const [cmd, prm] of cmds) {
+      const a = prm.split(",");
+      switch (cmd) {
+        case "^FO": case "^FT":
+          st.x = toInt(a[0], 0) + st.lh[0] - st.ls; st.y = (a.length > 1 ? toInt(a[1], 0) : 0) + st.lh[1]; st.ft = cmd === "^FT"; break;
+        case "^LH": st.lh = [toInt(a[0], 0), a.length > 1 ? toInt(a[1], 0) : 0]; break;
+        case "^LS": st.ls = toInt(a[0], 0); break;
+        case "^A": {
+          let fnt = prm.slice(0, 1) || "0"; const rest = prm.slice(1).split(",");
+          const o = ((rest[0] || "").slice(0, 1) || st.fwDefault).toUpperCase();
+          let h = rest.length > 1 ? toInt(rest[1], 0) : 0, w = rest.length > 2 ? toInt(rest[2], 0) : 0;
+          if (fnt === "@") fnt = "0";
+          fnt = fnt.toUpperCase();
+          const [bh, bwid] = BITMAP_FONTS[fnt] || [0, 0];
+          if (!h) h = bh ? bh : st.fh;
+          if (!w) w = BITMAP_FONTS[fnt] ? Math.max(1, Math.trunc(h * bwid / Math.max(bh, 1))) : h;
+          Object.assign(st, { font: fnt, fh: h, fw: w, orient: "NRIB".includes(o) ? o : "N" }); break;
+        }
+        case "^CF": {
+          const fnt = (a[0] || "0").slice(0, 1).toUpperCase() || "0";
+          let h = a.length > 1 ? toInt(a[1], 0) : 0, w = a.length > 2 ? toInt(a[2], 0) : 0;
+          const [bh, bwid] = BITMAP_FONTS[fnt] || [9, 5];
+          h = h || bh; w = w || (fnt === "0" ? h : Math.trunc(h * bwid / bh));
+          Object.assign(st, { font: fnt, fh: h, fw: w }); break;
+        }
+        case "^FW": st.fwDefault = ((a[0] || "N").slice(0, 1) || "N").toUpperCase(); st.orient = st.fwDefault; break;
+        case "^CI": { const v = toInt(a[0], 0); enc = [28, 29, 30].includes(v) ? "utf-8" : "windows-1252"; break; }
+        case "^FB": st.fb = [toInt(a[0], 0), a.length > 1 ? Math.max(1, toInt(a[1], 1)) : 1, a.length > 2 ? toInt(a[2], 0) : 0,
+                             (a.length > 3 && a[3] ? a[3].slice(0, 1).toUpperCase() : "L")]; break;
+        case "^FR": st.fr = true; break;
+        case "^FH": st.hexind = prm.slice(0, 1) || "_"; break;
+        case "^BY": st.byW = Math.max(1, toInt(a[0], st.byW)); if (a.length > 2 && toInt(a[2], 0) > 0) st.byH = toInt(a[2], 10); break;
+        case "^BC": st.bc = a.map(s => s.trim()); break;
+        case "^BQ": st.bq = a.map(s => s.trim()); break;
+        case "^FD": case "^FV": st.data = prm; break;
+        case "^PQ": this.copies = Math.max(1, Math.min(10000, toInt(a[0], 1))); break;
+        case "^FS": {
+          let data = st.data;
+          if (data !== null) {
+            if (st.hexind) data = this.unhex(data, st.hexind, enc);
+            try {
+              if (st.bc) this.renderCode128(ctx, st, data);
+              else if (st.bq) this.renderQR(ctx, st, data);
+              else this.renderText(ctx, st, data);
+            } catch (e) { this.unsupported.add("erro em campo: " + e.message); }
+          }
+          reset(); break;
+        }
+        case "^GB": {
+          const t = a.length > 2 && a[2] ? toInt(a[2], 1) : 1;
+          let w = a[0] ? toInt(a[0], 1) : 1, h = a.length > 1 && a[1] ? toInt(a[1], 1) : 1;
+          const color = (a.length > 3 && a[3] ? a[3].trim().toUpperCase() : "B"), r = a.length > 4 && a[4] ? toInt(a[4], 0) : 0;
+          w = Math.max(w, t); h = Math.max(h, t);
+          const m = mkCanvas(w, h), x = m.getContext("2d"); x.fillStyle = "#fff"; x.strokeStyle = "#fff";
+          if (r) {
+            const rad = Math.floor(Math.min(w, h) / 2 * r / 8);
+            x.lineWidth = Math.min(t, Math.min(w, h)); const hl = x.lineWidth / 2;
+            x.beginPath(); x.roundRect(hl, hl, w - 2 * hl, h - 2 * hl, Math.max(0, rad - hl)); x.stroke();
+          } else {
+            x.fillRect(0, 0, w, h);
+            if (w - 2 * t > 0 && h - 2 * t > 0) x.clearRect(t, t, w - 2 * t, h - 2 * t);
+          }
+          let px = st.x, py = st.y; if (st.ft) py -= h;
+          put(ctx, m, px, py, st.fr, color === "W");
+          break;
+        }
+        case "^GF": {
+          const parts = []; let rest = prm;
+          for (let i = 0; i < 4; i++) { const k = rest.indexOf(","); if (k === -1) break; parts.push(rest.slice(0, k)); rest = rest.slice(k + 1); }
+          if (parts.length === 4) {
+            const m = await decodeGF((parts[0] || "A").toUpperCase(), toInt(parts[3], 1), rest);
+            let px = st.x, py = st.y; if (st.ft) py -= m.height;
+            put(ctx, m, px, py, st.fr);
+          }
+          break;
+        }
+        default:
+          if (!IGN.has(cmd)) this.unsupported.add(cmd);
+      }
+    }
+    this.encoding = enc;
+    return canvas;
+  }
+}
+
+// ---------- separação de colunas ----------
+function splitRow(canvas, singleW) {
+  const W = canvas.width, H = canvas.height, ctx = canvas.getContext("2d");
+  const d = ctx.getImageData(0, 0, W, H).data;
+  const ink = new Uint8Array(W); let left = -1, right = -1;
+  for (let y = 0; y < H; y++) { const row = y * W * 4; for (let x = 0; x < W; x++) if (d[row + x * 4] < 200) ink[x] = 1; }
+  for (let x = 0; x < W; x++) if (ink[x]) { if (left < 0) left = x; right = x + 1; }
+  const crop = (x0, x1, origin) => {
+    const c = mkCanvas(singleW, H), cx = c.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, singleW, H);
+    if (x1 > x0) cx.drawImage(canvas, x0, 0, x1 - x0, H, x0 - origin, 0, x1 - x0, H);
+    return c;
+  };
+  if (left < 0 || right <= singleW * 1.1) return [crop(0, Math.min(singleW, W), 0)];
+  const k = Math.ceil(right / singleW), starts = [left], cuts = [];
+  for (let i = 1; i < k; i++) {
+    const target = i * singleW, lo = Math.floor(target - singleW * 0.35), hi = Math.floor(target + singleW * 0.35);
+    let best = null, x = Math.max(lo, starts[starts.length - 1] + 1);
+    while (x < Math.min(hi, W)) {
+      if (!ink[x]) {
+        const run0 = x; while (x < W && !ink[x]) x++;
+        if (x >= W) break;
+        const mid = (run0 + x) >> 1;
+        if (x - run0 >= 3 && (best === null || Math.abs(mid - target) < Math.abs(best[0] - target))) best = [mid, x];
+      }
+      x++;
+    }
+    if (!best) break;
+    cuts.push(best[0]); starts.push(best[1]);
+  }
+  if (starts.length === 1) return [crop(0, Math.min(singleW, W), 0)];
+  cuts.push(W);
+  return starts.map((s, i) => {
+    const origin = i === 0 ? 0 : s - left;
+    const x0 = Math.max(origin, i > 0 ? cuts[i - 1] : 0), x1 = Math.min(origin + singleW, cuts[i]);
+    return crop(x0, x1, origin);
+  });
+}
+
+// ---------- PDF (imagens 1 bit, compressão Flate) ----------
+async function deflate(bytes) {
+  const cs = new CompressionStream("deflate");
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(cs)).arrayBuffer());
+}
+function canvasTo1bit(c) {
+  const W = c.width, H = c.height, d = c.getContext("2d").getImageData(0, 0, W, H).data;
+  const rb = Math.ceil(W / 8), out = new Uint8Array(rb * H).fill(255);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const o = (y * W + x) * 4, lum = (d[o] * 299 + d[o + 1] * 587 + d[o + 2] * 114) / 1000;
+    if (lum < 128) out[y * rb + (x >> 3)] &= ~(0x80 >> (x & 7));
+  }
+  return out;
+}
+class PdfWriter {
+  constructor() { this.parts = []; this.offsets = []; this.len = 0; this.enc = new TextEncoder(); this.pages = []; this.write("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"); }
+  write(s) { const b = typeof s === "string" ? this.enc.encode(s) : s; this.parts.push(b); this.len += b.length; }
+  obj(id, body, stream) {
+    this.offsets[id] = this.len;
+    if (stream) { this.write(`${id} 0 obj\n${body}\nstream\n`); this.write(stream); this.write("\nendstream\nendobj\n"); }
+    else this.write(`${id} 0 obj\n${body}\nendobj\n`);
+  }
+  async addPage(canvas, dpmm) {
+    const W = canvas.width, H = canvas.height, pt = v => (v / dpmm / 25.4 * 72).toFixed(4);
+    const img = await deflate(canvasTo1bit(canvas));
+    const base = 3 + this.pages.length * 3, pid = base, cid = base + 1, iid = base + 2;
+    this.pages.push(pid);
+    const content = this.enc.encode(`q ${pt(W)} 0 0 ${pt(H)} 0 0 cm /Im0 Do Q`);
+    this.obj(iid, `<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode /Length ${img.length} >>`, img);
+    this.obj(cid, `<< /Length ${content.length} >>`, content);
+    this.obj(pid, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pt(W)} ${pt(H)}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`);
+  }
+  finish() {
+    this.obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    this.obj(2, `<< /Type /Pages /Kids [${this.pages.map(p => p + " 0 R").join(" ")}] /Count ${this.pages.length} >>`);
+    const n = 3 + this.pages.length * 3, xref = this.len;
+    let s = `xref\n0 ${n}\n0000000000 65535 f \n`;
+    for (let i = 1; i < n; i++) s += String(this.offsets[i]).padStart(10, "0") + " 00000 n \n";
+    s += `trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    this.write(s);
+    return new Blob(this.parts, { type: "application/pdf" });
+  }
+}
+
+function rotateCanvas(c, deg) {
+  if (!deg) return c;
+  const swap = deg === 90 || deg === 270, r = mkCanvas(swap ? c.height : c.width, swap ? c.width : c.height), x = r.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, r.width, r.height);
+  x.translate(r.width / 2, r.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(c, -c.width / 2, -c.height / 2);
+  return r;
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+/** Converte texto ZPL em PDF. Retorna {blob, labels, pages, unsupported, firstPage}. */
+async function convertZpl(text, opt, progress) {
+  const { dpmm, wMm, hMm, rotation = 0, columns = 1, gapMm = 0 } = opt;
+  const W = Math.round(wMm * dpmm), H = Math.round(hMm * dpmm), gap = Math.round(gapMm * dpmm);
+  const r = new Renderer(dpmm, W * 4, H);
+  const blocks = splitLabels(text);
+  if (!blocks.length) throw new Error("Nenhuma etiqueta (^XA ... ^XZ) encontrada no arquivo.");
+  const pdf = new PdfWriter(), PW = columns * W + (columns - 1) * gap;
+  let queue = [], nLabels = 0, nPages = 0, firstPage = null;
+  const flush = async (all) => {
+    while (queue.length >= columns || (all && queue.length)) {
+      const page = mkCanvas(PW, H), px = page.getContext("2d");
+      px.fillStyle = "#fff"; px.fillRect(0, 0, PW, H);
+      queue.splice(0, columns).forEach((lab, c) => px.drawImage(lab, c * (W + gap), 0));
+      const final = rotateCanvas(page, rotation);
+      if (!firstPage) firstPage = final;
+      await pdf.addPage(final, dpmm); nPages++;
+    }
+  };
+  for (let k = 0; k < blocks.length; k++) {
+    const img = await r.renderLabel(blocks[k]);
+    const parts = splitRow(img, W);
+    for (let c = 0; c < r.copies; c++) { queue.push(...parts); nLabels += parts.length; await flush(false); }
+    if (progress) progress(k + 1, blocks.length);
+    await tick();
+  }
+  await flush(true);
+  return { blob: pdf.finish(), labels: nLabels, pages: nPages, unsupported: [...r.unsupported].sort(), firstPage };
+}
+
+function decodeFile(buf) {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+  catch { return new TextDecoder("windows-1252").decode(buf); }
+}
+
+/* =====================================================================
+   Interface
+   ===================================================================== */
+const PRESETS = [
+  ["10 x 15 cm (Mercado Livre / Correios)", 10, 15, "cm"],
+  ["4 x 2,5 cm (etiqueta de produto)", 4, 2.5, "cm"],
+  ["4 x 6 pol (10,16 x 15,24 cm)", 4, 6, "pol"],
+  ["10 x 10 cm", 10, 10, "cm"], ["10 x 5 cm", 10, 5, "cm"], ["10 x 2,5 cm", 10, 2.5, "cm"],
+  ["4 x 4 pol", 4, 4, "pol"], ["4 x 3 pol", 4, 3, "pol"], ["4 x 2 pol", 4, 2, "pol"], ["2 x 1 pol", 2, 1, "pol"],
+  ["Personalizado", null, null, null]];
+const UNITS = { mm: 1, cm: 10, pol: 25.4 };
+const $ = id => document.getElementById(id);
+const fmt = v => String(+v.toFixed(2)).replace(".", ",");
+const num = s => parseFloat(String(s).trim().replace(",", "."));
+let files = [];
+
+function cols() { return +document.querySelector("input[name=cols]:checked").value; }
+function sizes() {
+  const f = UNITS[$("unit").value], w = num($("w").value) * f, h = num($("h").value) * f, c = cols();
+  const g = c > 1 ? (num($("gap").value || "0") || 0) : 0;
+  return { w, h, c, g };
+}
+function updatePage() {
+  const { w, h, c, g } = sizes();
+  $("pageinfo").textContent = (w > 0 && h > 0) ? `Página do PDF: ${fmt(c * w + (c - 1) * g)} x ${fmt(h)} mm` + (c > 1 ? ` (${c} etiquetas lado a lado)` : "") : "";
+}
+function applyPreset() {
+  const p = PRESETS.find(x => x[0] === $("preset").value);
+  if (p && p[1] !== null) { $("w").value = fmt(p[1]); $("h").value = fmt(p[2]); $("unit").value = p[3]; }
+  updatePage();
+}
+// as preferências ficam só neste navegador (localStorage); nenhum dado é enviado
+function saveCfg() {
+  const cfg = { dens: $("dens").value, preset: $("preset").value, w: $("w").value, h: $("h").value, unit: $("unit").value,
+    cols: String(cols()), gap: $("gap").value, rot: $("rot").value };
+  try { localStorage.setItem("zpl2pdf", JSON.stringify(cfg)); } catch {}
+}
+function loadCfg() {
+  let cfg = {}; try { cfg = JSON.parse(localStorage.getItem("zpl2pdf") || "{}"); } catch {}
+  if (cfg.dens) $("dens").value = cfg.dens;
+  if (cfg.preset && PRESETS.some(p => p[0] === cfg.preset)) $("preset").value = cfg.preset;
+  applyPreset();
+  if (cfg.preset === "Personalizado") { $("w").value = cfg.w || "10"; $("h").value = cfg.h || "15"; $("unit").value = cfg.unit || "cm"; }
+  if (cfg.cols) document.querySelector(`input[name=cols][value="${cfg.cols}"]`).checked = true;
+  if (cfg.gap) $("gap").value = cfg.gap;
+  if (cfg.rot) $("rot").value = cfg.rot;
+  updatePage();
+}
+function setFiles(list) {
+  files = [...list];
+  $("fileinfo").textContent = files.length === 0 ? "" : files.length === 1 ? files[0].name : `${files.length} arquivos selecionados`;
+}
+
+async function run() {
+  if (!files.length) { alert("Selecione pelo menos um arquivo."); return; }
+  const { w, h, c, g } = sizes();
+  if (!(w > 0 && h > 0 && w <= 1000 && h <= 1000 && g >= 0 && g <= 100)) { alert("Largura, altura ou espaço entre colunas inválidos."); return; }
+  saveCfg();
+  $("go").disabled = true; $("links").innerHTML = ""; $("preview").style.display = "none";
+  const msgs = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i], name = f.name, outName = name.replace(/\.[^.]*$/, "") + ".pdf";
+    try {
+      const text = decodeFile(await f.arrayBuffer());
+      const res = await convertZpl(text, { dpmm: +$("dens").value, wMm: w, hMm: h, rotation: +$("rot").value, columns: c, gapMm: g },
+        (k, n) => { $("prog").max = n; $("prog").value = k; $("status").textContent = `[${i + 1}/${files.length}] ${name}: etiqueta ${k} de ${n}...`; });
+      const url = URL.createObjectURL(res.blob);
+      const a = document.createElement("a"); a.href = url; a.download = outName; a.textContent = "Baixar " + outName;
+      $("links").appendChild(a); a.click();
+      let m = `${name}: ${res.labels} etiqueta(s) em ${res.pages} página(s) -> ${outName}`;
+      if (res.unsupported.length) m += `  (ignorados: ${res.unsupported.join(", ")})`;
+      msgs.push(m);
+      if (res.firstPage) {
+        const pv = $("preview"); pv.width = res.firstPage.width; pv.height = res.firstPage.height;
+        pv.getContext("2d").drawImage(res.firstPage, 0, 0); pv.style.display = "block";
+      }
+    } catch (e) { msgs.push(`${name}: ERRO - ${e.message}`); }
+  }
+  $("status").textContent = msgs.join("\n");
+  $("go").disabled = false;
+}
+
+function initUI() {
+  detectFonts();
+  for (const p of PRESETS) { const o = document.createElement("option"); o.textContent = p[0]; $("preset").appendChild(o); }
+  $("preset").addEventListener("change", applyPreset);
+  for (const id of ["w", "h"]) $(id).addEventListener("input", () => { $("preset").value = "Personalizado"; updatePage(); });
+  for (const id of ["unit", "gap"]) $(id).addEventListener("input", updatePage);
+  document.querySelectorAll("input[name=cols]").forEach(r => r.addEventListener("change", updatePage));
+  const drop = $("drop"), inp = $("file");
+  drop.addEventListener("click", () => inp.click());
+  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") inp.click(); });
+  inp.addEventListener("change", () => setFiles(inp.files));
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); setFiles(e.dataTransfer.files); });
+  $("go").addEventListener("click", run);
+  loadCfg();
+}
+
+// exposto para testes
+window.ZPL = { convertZpl, Renderer, splitLabels, splitRow, QR, decodeFile };
+initUI();
+</script>
+</body>
+</html>
