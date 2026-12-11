@@ -8,75 +8,148 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ZPL para PDF</title>
 <style>
-  :root { --b:#d0d4da; --fg:#1f2328; --mut:#5c6470; --acc:#1a7f37; --bg:#f6f7f9; }
+  :root { --b:#d8dce2; --fg:#1f2328; --mut:#5c6470; --acc:#1a7f37; --acc2:#eaf6ec; --bg:#e9ebef; --panel:#fff; }
   * { box-sizing: border-box; }
-  body { margin:0; font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color:var(--fg); background:var(--bg); }
-  main { max-width: 620px; margin: 24px auto; background:#fff; border:1px solid var(--b); border-radius:10px; padding: 20px 22px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  .sub { color: var(--mut); margin: 0 0 16px; font-size: 13px; }
-  #drop { border: 2px dashed var(--b); border-radius: 8px; padding: 18px; text-align: center; cursor: pointer; color: var(--mut); }
-  #drop.over { border-color: var(--acc); background: #eef8f0; }
-  #drop b { color: var(--fg); }
-  .row { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 8px; margin: 10px 0; }
-  .row > label:first-child { color: var(--fg); }
-  select, input[type=text] { font: inherit; padding: 4px 6px; border:1px solid var(--b); border-radius:5px; background:#fff; }
-  input.num { width: 64px; }
-  .inline { display:flex; align-items:center; gap:6px; flex-wrap: wrap; }
-  .hint { color: var(--mut); font-size: 13px; }
-  hr { border: 0; border-top: 1px solid var(--b); margin: 14px 0; }
-  button { width: 100%; font: inherit; font-weight: 600; padding: 10px; border-radius: 6px; border: 1px solid #1a7f37; background: var(--acc); color: #fff; cursor: pointer; }
-  button:disabled { opacity: .55; cursor: default; }
-  progress { width: 100%; height: 14px; margin-top: 10px; }
-  #status { white-space: pre-wrap; font-size: 13px; margin-top: 8px; }
-  #links a { display:block; margin-top: 4px; }
-  #preview { margin-top: 12px; max-width: 100%; max-height: 360px; border: 1px solid var(--b); display: none; image-rendering: pixelated; }
-  footer { text-align:center; color: var(--mut); font-size: 12px; margin: 10px 0 30px; }
+  html, body { height: 100%; }
+  body { margin:0; font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color:var(--fg); background:var(--bg);
+         display:flex; flex-direction:column; }
+  a { color:#0969da; }
+  header { display:flex; align-items:center; gap:14px; padding:10px 22px; background:var(--panel); border-bottom:1px solid var(--b); }
+  header h1 { font-size:18px; margin:0; letter-spacing:.2px; }
+  .badge { font-size:12px; color:var(--acc); background:var(--acc2); border:1px solid #c6e6cd; border-radius:20px; padding:2px 10px; }
+  header .cred { margin-left:auto; font-size:13px; color:var(--mut); }
+
+  .app { flex:1; min-height:0; display:grid; grid-template-columns: 380px 1fr; }
+  aside { overflow:auto; background:var(--panel); border-right:1px solid var(--b); padding:16px 20px 24px; }
+  aside h2 { font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--mut); margin:18px 0 8px; }
+  aside h2:first-child { margin-top:2px; }
+  #drop { border:2px dashed var(--b); border-radius:8px; padding:16px 12px; text-align:center; cursor:pointer; color:var(--mut); transition:.15s; }
+  #drop:hover, #drop:focus { border-color:#9aa3ad; outline:none; }
+  #drop.over { border-color:var(--acc); background:var(--acc2); }
+  #drop b { color:var(--fg); }
+  #fileinfo { margin-top:6px; color:var(--fg); font-weight:600; word-break:break-all; }
+  .field { margin:10px 0; }
+  .field > label, .field > .lbl { display:block; font-size:13px; color:var(--mut); margin-bottom:4px; }
+  select, input[type=text] { font:inherit; padding:5px 8px; border:1px solid var(--b); border-radius:6px; background:#fff; color:var(--fg); }
+  .field > label + select { width:100%; }
+  input.num { width:70px; }
+  .inline { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .seg { display:inline-flex; border:1px solid var(--b); border-radius:6px; overflow:hidden; }
+  .seg label { padding:4px 14px; cursor:pointer; border-right:1px solid var(--b); user-select:none; }
+  .seg label:last-child { border-right:0; }
+  .seg input { display:none; }
+  .seg label:has(input:checked) { background:var(--acc); color:#fff; }
+  .hint { color:var(--mut); font-size:12.5px; }
+  button.primary { width:100%; font:inherit; font-weight:600; font-size:15px; padding:11px; border-radius:7px; border:1px solid #157030;
+                   background:var(--acc); color:#fff; cursor:pointer; }
+  button.primary:hover { filter:brightness(1.06); }
+  button.primary:disabled { opacity:.55; cursor:default; filter:none; }
+  progress { width:100%; height:8px; margin-top:10px; accent-color: var(--acc); }
+  #status { white-space:pre-wrap; font-size:12.5px; margin-top:6px; color:var(--fg); }
+  #links a { display:block; margin-top:4px; font-size:13px; }
+  .tip { margin-top:18px; padding:10px 12px; background:#f6f7f9; border:1px solid var(--b); border-radius:7px; font-size:12.5px; color:var(--mut); }
+
+  section.preview { display:flex; flex-direction:column; min-height:0; min-width:0; }
+  .pv-bar { display:flex; align-items:center; gap:8px; padding:8px 16px; background:#f6f7f9; border-bottom:1px solid var(--b); flex-wrap:wrap; }
+  .pv-bar button { font:inherit; min-width:32px; padding:3px 10px; border:1px solid var(--b); border-radius:6px; background:#fff; cursor:pointer; }
+  .pv-bar button:disabled { opacity:.4; cursor:default; }
+  #pvpage { min-width:120px; text-align:center; font-variant-numeric: tabular-nums; }
+  #pvinfo { color:var(--mut); font-size:13px; margin-left:8px; }
+  .pv-bar .sp { flex:1; }
+  .pv-stage { flex:1; min-height:0; overflow:auto; display:flex; padding:28px; }
+  .pv-stage > * { margin:auto; }
+  #pv { background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.15), 0 6px 24px rgba(0,0,0,.12); }
+  #pvempty { color:var(--mut); text-align:center; font-size:15px; }
+  #pvempty .big { font-size:42px; opacity:.35; display:block; margin-bottom:6px; }
+  #pvbusy { position:fixed; right:18px; bottom:14px; background:#1f2328; color:#fff; font-size:12px; padding:5px 10px; border-radius:6px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #pvbusy.on { opacity:.85; }
+
+  @media (max-width: 900px) {
+    body { height:auto; display:block; }
+    header { flex-wrap:wrap; }
+    header .cred { margin-left:0; }
+    .app { display:block; }
+    aside { border-right:0; border-bottom:1px solid var(--b); }
+    .pv-stage { min-height:60vh; padding:14px; }
+  }
 </style>
 </head>
 <body>
-<main>
+<header>
   <h1>ZPL para PDF</h1>
-  <p class="sub">Converte etiquetas ZPL/TXT em PDF para imprimir em qualquer impressora. Sem limite de páginas.
-    <b>Os arquivos não saem do seu computador</b>: a conversão acontece toda no navegador.</p>
+  <span class="badge">🔒 Conversão 100% no navegador: nenhum arquivo é enviado</span>
+  <span class="cred">Desenvolvido por <a href="https://github.com/joellds" target="_blank" rel="noopener noreferrer">joellds</a></span>
+</header>
 
-  <div id="drop" tabindex="0">
-    <b>Clique para escolher</b> ou arraste aqui o(s) arquivo(s) .txt / .zpl
-    <div id="fileinfo" class="hint"></div>
-  </div>
-  <input type="file" id="file" accept=".txt,.zpl,.prn,text/plain" multiple hidden>
+<div class="app">
+  <aside>
+    <h2>1. Arquivo</h2>
+    <div id="drop" tabindex="0" role="button" aria-label="Escolher arquivos">
+      <b>Clique para escolher</b> ou arraste aqui<br>arquivos .txt / .zpl (sem limite de páginas)
+      <div id="fileinfo"></div>
+    </div>
+    <input type="file" id="file" accept=".txt,.zpl,.prn,text/plain" multiple hidden>
 
-  <hr>
-  <div class="row"><label for="dens">Densidade da impressora:</label>
-    <select id="dens">
-      <option value="6">6 dpmm (152 dpi)</option>
-      <option value="8" selected>8 dpmm (203 dpi)</option>
-      <option value="12">12 dpmm (300 dpi)</option>
-      <option value="24">24 dpmm (600 dpi)</option>
-    </select></div>
-  <div class="row"><label for="preset">Tamanho de cada etiqueta:</label>
-    <select id="preset"></select></div>
-  <div class="row"><span></span>
-    <div class="inline">Largura <input type="text" id="w" class="num"> x Altura <input type="text" id="h" class="num">
-      <select id="unit"><option>mm</option><option selected>cm</option><option>pol</option></select></div></div>
-  <div class="row"><span>Colunas no rolo:</span>
-    <div class="inline">
-      <label><input type="radio" name="cols" value="1" checked> 1</label>
-      <label><input type="radio" name="cols" value="2"> 2</label>
-      <label><input type="radio" name="cols" value="3"> 3</label>
-      &nbsp; Espaço entre colunas <input type="text" id="gap" class="num" value="2"> mm
-    </div></div>
-  <div class="row"><span></span><span id="pageinfo" class="hint"></span></div>
-  <div class="row"><label for="rot">Rotação:</label>
-    <select id="rot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
-  <hr>
-  <button id="go">Converter para PDF</button>
-  <progress id="prog" value="0" max="1"></progress>
-  <div id="status">Selecione o arquivo e clique em Converter.</div>
-  <div id="links"></div>
-  <canvas id="preview" title="Prévia da primeira página"></canvas>
-</main>
-<footer>Para imprimir: abra o PDF, escolha o papel do tamanho da etiqueta e escala 100% (tamanho real).<br>
-  Desenvolvido por <a href="https://github.com/joellds" target="_blank" rel="noopener noreferrer">joellds</a></footer>
+    <h2>2. Etiqueta</h2>
+    <div class="field"><label for="dens">Densidade da impressora</label>
+      <select id="dens">
+        <option value="6">6 dpmm (152 dpi)</option>
+        <option value="8" selected>8 dpmm (203 dpi) · padrão</option>
+        <option value="12">12 dpmm (300 dpi)</option>
+        <option value="24">24 dpmm (600 dpi)</option>
+      </select></div>
+    <div class="field"><label for="preset">Tamanho de cada etiqueta</label>
+      <select id="preset"></select></div>
+    <div class="field inline">Largura <input type="text" id="w" class="num" aria-label="Largura"> × Altura <input type="text" id="h" class="num" aria-label="Altura">
+      <select id="unit" aria-label="Unidade"><option>mm</option><option selected>cm</option><option>pol</option></select></div>
+    <div class="field"><span class="lbl">Colunas no rolo</span>
+      <div class="inline">
+        <span class="seg">
+          <label><input type="radio" name="cols" value="1" checked>1</label>
+          <label><input type="radio" name="cols" value="2">2</label>
+          <label><input type="radio" name="cols" value="3">3</label>
+        </span>
+        <span id="gapwrap" class="inline">&nbsp; Espaço <input type="text" id="gap" class="num" value="2" aria-label="Espaço entre colunas"> mm</span>
+      </div></div>
+    <div class="field"><label for="rot">Rotação</label>
+      <select id="rot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
+    <div class="hint" id="pageinfo"></div>
+
+    <h2>3. PDF</h2>
+    <button class="primary" id="go">Baixar PDF</button>
+    <progress id="prog" value="0" max="1"></progress>
+    <div id="status">Escolha um arquivo para começar.</div>
+    <div id="links"></div>
+
+    <div class="tip"><b>Para imprimir:</b> abra o PDF, escolha o papel com o tamanho da página do PDF e a escala <b>100% / tamanho real</b> (não “ajustar à página”).</div>
+  </aside>
+
+  <section class="preview" aria-label="Pré-visualização">
+    <div class="pv-bar">
+      <select id="pvfile" hidden aria-label="Arquivo na prévia"></select>
+      <button id="pvfirst" title="Primeira página">⏮</button>
+      <button id="pvprev" title="Página anterior (←)">◀</button>
+      <span id="pvpage">–</span>
+      <button id="pvnext" title="Próxima página (→)">▶</button>
+      <button id="pvlast" title="Última página">⏭</button>
+      <span id="pvinfo"></span>
+      <span class="sp"></span>
+      <label class="hint" for="zoom">Zoom</label>
+      <select id="zoom">
+        <option value="fit">Ajustar à tela</option>
+        <option value="1">Tamanho real</option>
+        <option value="2">200%</option>
+        <option value="4">400%</option>
+      </select>
+    </div>
+    <div class="pv-stage" id="stage">
+      <div id="pvempty"><span class="big">🏷️</span>A prévia das etiquetas aparece aqui.<br>
+        <span class="hint">Escolha um arquivo à esquerda. A prévia acompanha as opções que você muda.</span></div>
+      <canvas id="pv" hidden></canvas>
+    </div>
+  </section>
+</div>
+<div id="pvbusy">Gerando prévia…</div>
 
 <script>
 "use strict";
@@ -743,36 +816,81 @@ function rotateCanvas(c, deg) {
   x.translate(r.width / 2, r.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(c, -c.width / 2, -c.height / 2);
   return r;
 }
-const tick = () => new Promise(r => setTimeout(r, 0));
+// cede a vez à interface no máximo a cada ~25 ms (mantém a tela responsiva sem ficar lento)
+let lastYield = 0;
+const tick = () => {
+  const now = performance.now();
+  if (now - lastYield < 25) return Promise.resolve();
+  return new Promise(r => setTimeout(() => { lastYield = performance.now(); r(); }, 0));
+};
+class Cancelled extends Error {}
 
-/** Converte texto ZPL em PDF. Retorna {blob, labels, pages, unsupported, firstPage}. */
-async function convertZpl(text, opt, progress) {
+/** Renderiza todas as páginas (guardadas em 1 bit, leves) — usadas na prévia e no PDF. */
+async function renderPages(text, opt, progress, isCancelled = () => false) {
   const { dpmm, wMm, hMm, rotation = 0, columns = 1, gapMm = 0 } = opt;
   const W = Math.round(wMm * dpmm), H = Math.round(hMm * dpmm), gap = Math.round(gapMm * dpmm);
   const r = new Renderer(dpmm, W * 4, H);
   const blocks = splitLabels(text);
   if (!blocks.length) throw new Error("Nenhuma etiqueta (^XA ... ^XZ) encontrada no arquivo.");
-  const pdf = new PdfWriter(), PW = columns * W + (columns - 1) * gap;
-  let queue = [], nLabels = 0, nPages = 0, firstPage = null;
-  const flush = async (all) => {
+  const PW = columns * W + (columns - 1) * gap, pages = [];
+  let queue = [], nLabels = 0;
+  const flush = (all) => {
     while (queue.length >= columns || (all && queue.length)) {
       const page = mkCanvas(PW, H), px = page.getContext("2d");
       px.fillStyle = "#fff"; px.fillRect(0, 0, PW, H);
-      queue.splice(0, columns).forEach((lab, c) => px.drawImage(lab, c * (W + gap), 0));
+      const items = queue.splice(0, columns);
+      items.forEach((lab, c) => px.drawImage(lab, c * (W + gap), 0));
       const final = rotateCanvas(page, rotation);
-      if (!firstPage) firstPage = final;
-      await pdf.addPage(final, dpmm); nPages++;
+      pages.push({ w: final.width, h: final.height, bits: canvasTo1bit(final), used: items.length });
     }
   };
   for (let k = 0; k < blocks.length; k++) {
+    if (isCancelled()) throw new Cancelled();
     const img = await r.renderLabel(blocks[k]);
     const parts = splitRow(img, W);
-    for (let c = 0; c < r.copies; c++) { queue.push(...parts); nLabels += parts.length; await flush(false); }
-    if (progress) progress(k + 1, blocks.length);
+    for (let c = 0; c < r.copies; c++) { queue.push(...parts); nLabels += parts.length; flush(false); }
+    if (progress) progress(k + 1, blocks.length, pages, { W, H, gap, columns, rotation, dpmm, PW });
     await tick();
   }
-  await flush(true);
-  return { blob: pdf.finish(), labels: nLabels, pages: nPages, unsupported: [...r.unsupported].sort(), firstPage };
+  flush(true);
+  return { pages, labels: nLabels, unsupported: [...r.unsupported].sort(),
+           layout: { W, H, gap, columns, rotation, dpmm, PW } };
+}
+
+async function buildPdf(res, progress, isCancelled = () => false) {
+  const pdf = new PdfWriter(), dpmm = res.layout.dpmm;
+  const pt = v => (v / dpmm / 25.4 * 72).toFixed(4);
+  for (let i = 0; i < res.pages.length; i++) {
+    if (isCancelled()) throw new Cancelled();
+    const p = res.pages[i], img = await deflate(p.bits);
+    const base = 3 + pdf.pages.length * 3, pid = base, cid = base + 1, iid = base + 2;
+    pdf.pages.push(pid);
+    const content = pdf.enc.encode(`q ${pt(p.w)} 0 0 ${pt(p.h)} 0 0 cm /Im0 Do Q`);
+    pdf.obj(iid, `<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode /Length ${img.length} >>`, img);
+    pdf.obj(cid, `<< /Length ${content.length} >>`, content);
+    pdf.obj(pid, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pt(p.w)} ${pt(p.h)}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`);
+    if (progress && i % 5 === 0) { progress(i + 1, res.pages.length); await tick(); }
+  }
+  return pdf.finish();
+}
+
+/** Atalho: converte texto ZPL direto em PDF. */
+async function convertZpl(text, opt, progress) {
+  const res = await renderPages(text, opt, progress);
+  const blob = await buildPdf(res);
+  return { blob, labels: res.labels, pages: res.pages.length, unsupported: res.unsupported, firstPage: bitsToCanvas(res.pages[0]) };
+}
+
+function bitsToCanvas(p, target) {
+  const c = target || mkCanvas(p.w, p.h);
+  c.width = p.w; c.height = p.h;
+  const x = c.getContext("2d"), img = x.createImageData(p.w, p.h), d = img.data, rb = Math.ceil(p.w / 8);
+  for (let y = 0; y < p.h; y++) for (let xx = 0; xx < p.w; xx++) {
+    const v = (p.bits[y * rb + (xx >> 3)] & (0x80 >> (xx & 7))) ? 255 : 0, o = (y * p.w + xx) * 4;
+    d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return c;
 }
 
 function decodeFile(buf) {
@@ -792,9 +910,10 @@ const PRESETS = [
   ["Personalizado", null, null, null]];
 const UNITS = { mm: 1, cm: 10, pol: 25.4 };
 const $ = id => document.getElementById(id);
-const fmt = v => String(+v.toFixed(2)).replace(".", ",");
+const fmt = v => String(+(+v).toFixed(2)).replace(".", ",");
 const num = s => parseFloat(String(s).trim().replace(",", "."));
-let files = [];
+
+const state = { files: [], texts: [], cache: new Map(), gen: 0, fileIdx: 0, page: 0, busy: false };
 
 function cols() { return +document.querySelector("input[name=cols]:checked").value; }
 function sizes() {
@@ -802,86 +921,227 @@ function sizes() {
   const g = c > 1 ? (num($("gap").value || "0") || 0) : 0;
   return { w, h, c, g };
 }
-function updatePage() {
+function options() {
   const { w, h, c, g } = sizes();
-  $("pageinfo").textContent = (w > 0 && h > 0) ? `Página do PDF: ${fmt(c * w + (c - 1) * g)} x ${fmt(h)} mm` + (c > 1 ? ` (${c} etiquetas lado a lado)` : "") : "";
+  if (!(w > 0 && h > 0 && w <= 1000 && h <= 1000 && g >= 0 && g <= 100)) return null;
+  return { dpmm: +$("dens").value, wMm: w, hMm: h, rotation: +$("rot").value, columns: c, gapMm: g };
+}
+function updatePageInfo() {
+  const { w, h, c, g } = sizes();
+  $("gapwrap").style.visibility = c > 1 ? "visible" : "hidden";
+  $("pageinfo").textContent = (w > 0 && h > 0) ? `Página do PDF: ${fmt(c * w + (c - 1) * g)} × ${fmt(h)} mm` + (c > 1 ? ` (${c} etiquetas lado a lado)` : "") : "Medidas inválidas.";
 }
 function applyPreset() {
   const p = PRESETS.find(x => x[0] === $("preset").value);
   if (p && p[1] !== null) { $("w").value = fmt(p[1]); $("h").value = fmt(p[2]); $("unit").value = p[3]; }
-  updatePage();
+  settingsChanged();
 }
-// as preferências ficam só neste navegador (localStorage); nenhum dado é enviado
+// preferências ficam só neste navegador (localStorage); nada é enviado
 function saveCfg() {
   const cfg = { dens: $("dens").value, preset: $("preset").value, w: $("w").value, h: $("h").value, unit: $("unit").value,
-    cols: String(cols()), gap: $("gap").value, rot: $("rot").value };
+    cols: String(cols()), gap: $("gap").value, rot: $("rot").value, zoom: $("zoom").value };
   try { localStorage.setItem("zpl2pdf", JSON.stringify(cfg)); } catch {}
 }
 function loadCfg() {
   let cfg = {}; try { cfg = JSON.parse(localStorage.getItem("zpl2pdf") || "{}"); } catch {}
   if (cfg.dens) $("dens").value = cfg.dens;
   if (cfg.preset && PRESETS.some(p => p[0] === cfg.preset)) $("preset").value = cfg.preset;
-  applyPreset();
-  if (cfg.preset === "Personalizado") { $("w").value = cfg.w || "10"; $("h").value = cfg.h || "15"; $("unit").value = cfg.unit || "cm"; }
-  if (cfg.cols) document.querySelector(`input[name=cols][value="${cfg.cols}"]`).checked = true;
+  const p = PRESETS.find(x => x[0] === $("preset").value);
+  if (p && p[1] !== null) { $("w").value = fmt(p[1]); $("h").value = fmt(p[2]); $("unit").value = p[3]; }
+  else { $("w").value = cfg.w || "10"; $("h").value = cfg.h || "15"; $("unit").value = cfg.unit || "cm"; }
+  if (cfg.cols) { const r = document.querySelector(`input[name=cols][value="${cfg.cols}"]`); if (r) r.checked = true; }
   if (cfg.gap) $("gap").value = cfg.gap;
   if (cfg.rot) $("rot").value = cfg.rot;
-  updatePage();
-}
-function setFiles(list) {
-  files = [...list];
-  $("fileinfo").textContent = files.length === 0 ? "" : files.length === 1 ? files[0].name : `${files.length} arquivos selecionados`;
+  if (cfg.zoom) $("zoom").value = cfg.zoom;
+  updatePageInfo();
 }
 
-async function run() {
-  if (!files.length) { alert("Selecione pelo menos um arquivo."); return; }
-  const { w, h, c, g } = sizes();
-  if (!(w > 0 && h > 0 && w <= 1000 && h <= 1000 && g >= 0 && g <= 100)) { alert("Largura, altura ou espaço entre colunas inválidos."); return; }
+async function setFiles(list) {
+  const fs = [...list].filter(f => f.size > 0);
+  if (!fs.length) return;
+  state.files = fs;
+  state.texts = await Promise.all(fs.map(async f => decodeFile(await f.arrayBuffer())));
+  state.fileIdx = 0; state.page = 0;
+  $("fileinfo").textContent = fs.length === 1 ? fs[0].name : `${fs.length} arquivos selecionados`;
+  const sel = $("pvfile"); sel.innerHTML = "";
+  fs.forEach((f, i) => { const o = document.createElement("option"); o.value = i; o.textContent = f.name; sel.appendChild(o); });
+  sel.hidden = fs.length < 2;
+  $("links").innerHTML = "";
+  settingsChanged(true);
+}
+
+// ---------- prévia ----------
+let debounceT = null;
+function settingsChanged(now) {
+  updatePageInfo();
   saveCfg();
-  $("go").disabled = true; $("links").innerHTML = ""; $("preview").style.display = "none";
-  const msgs = [];
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i], name = f.name, outName = name.replace(/\.[^.]*$/, "") + ".pdf";
-    try {
-      const text = decodeFile(await f.arrayBuffer());
-      const res = await convertZpl(text, { dpmm: +$("dens").value, wMm: w, hMm: h, rotation: +$("rot").value, columns: c, gapMm: g },
-        (k, n) => { $("prog").max = n; $("prog").value = k; $("status").textContent = `[${i + 1}/${files.length}] ${name}: etiqueta ${k} de ${n}...`; });
-      const url = URL.createObjectURL(res.blob);
-      const a = document.createElement("a"); a.href = url; a.download = outName; a.textContent = "Baixar " + outName;
-      $("links").appendChild(a); a.click();
-      let m = `${name}: ${res.labels} etiqueta(s) em ${res.pages} página(s) -> ${outName}`;
-      if (res.unsupported.length) m += `  (ignorados: ${res.unsupported.join(", ")})`;
-      msgs.push(m);
-      if (res.firstPage) {
-        const pv = $("preview"); pv.width = res.firstPage.width; pv.height = res.firstPage.height;
-        pv.getContext("2d").drawImage(res.firstPage, 0, 0); pv.style.display = "block";
+  state.gen++; state.cache.clear();
+  clearTimeout(debounceT);
+  if (!state.files.length) return;
+  debounceT = setTimeout(() => preview(), now ? 0 : 250);
+}
+const cacheKey = (i, opt) => i + "|" + JSON.stringify(opt);
+
+async function getResult(i, opt, progress) {
+  const key = cacheKey(i, opt);
+  if (state.cache.has(key)) return state.cache.get(key);
+  const gen = state.gen;
+  const res = await renderPages(state.texts[i], opt, progress, () => gen !== state.gen);
+  state.cache.set(key, res);
+  return res;
+}
+
+async function preview() {
+  const opt = options();
+  if (!opt) { $("status").textContent = "Largura, altura ou espaço entre colunas inválidos."; return; }
+  const gen = state.gen, i = state.fileIdx;
+  $("pvbusy").classList.add("on");
+  try {
+    let shown = false;
+    const res = await getResult(i, opt, (k, n, pages, layout) => {
+      if (gen !== state.gen) return;
+      $("prog").max = n; $("prog").value = k;
+      // mostra a página atual assim que ela fica pronta, sem esperar o arquivo todo
+      if (!shown && pages.length > state.page) {
+        shown = true;
+        showPage({ pages, labels: 0, layout, partial: true });
       }
-    } catch (e) { msgs.push(`${name}: ERRO - ${e.message}`); }
+      if (shown) $("pvpage").textContent = `Página ${state.page + 1} de ${pages.length}…`;
+      $("status").textContent = `Gerando prévia: etiqueta ${k} de ${n}...`;
+    });
+    if (gen !== state.gen) return;
+    state.page = Math.min(state.page, res.pages.length - 1);
+    showPage(res);
+    let m = `${state.files[i].name}: ${res.labels} etiqueta(s) em ${res.pages.length} página(s).`;
+    if (res.unsupported.length) m += `\nComandos ignorados: ${res.unsupported.join(", ")}`;
+    $("status").textContent = m;
+  } catch (e) {
+    if (!(e instanceof Cancelled)) { $("status").textContent = "ERRO: " + e.message; console.error(e); }
+  } finally { if (gen === state.gen) $("pvbusy").classList.remove("on"); }
+}
+
+function currentResult() { const opt = options(); return opt ? state.cache.get(cacheKey(state.fileIdx, opt)) : null; }
+
+function showPage(res) {
+  res = res || currentResult();
+  if (!res) return;
+  const n = res.pages.length, p = res.pages[state.page], L = res.layout, cv = $("pv");
+  bitsToCanvas(p, cv);
+  // guias só na prévia: contorno de cada etiqueta e espaço entre colunas
+  if (!L.rotation) {
+    const x = cv.getContext("2d");
+    x.save();
+    x.lineWidth = Math.max(1, L.dpmm / 6); x.setLineDash([L.dpmm * 1.2, L.dpmm * 0.8]); x.strokeStyle = "rgba(9,105,218,.55)";
+    for (let c = 0; c < L.columns; c++) {
+      const x0 = c * (L.W + L.gap);
+      x.strokeRect(x0 + x.lineWidth / 2, x.lineWidth / 2, L.W - x.lineWidth, L.H - x.lineWidth);
+      if (c < L.columns - 1 && L.gap > 0) { x.fillStyle = "rgba(120,130,145,.18)"; x.fillRect(x0 + L.W, 0, L.gap, L.H); }
+    }
+    x.restore();
   }
-  $("status").textContent = msgs.join("\n");
-  $("go").disabled = false;
+  cv.hidden = false; $("pvempty").hidden = true;
+  $("pvpage").textContent = `Página ${state.page + 1} de ${n}`;
+  $("pvinfo").textContent = `${fmt(p.w / L.dpmm)} × ${fmt(p.h / L.dpmm)} mm` + (res.partial ? "" : ` · ${res.labels} etiqueta(s)`);
+  $("pvfirst").disabled = $("pvprev").disabled = res.partial || state.page === 0;
+  $("pvlast").disabled = $("pvnext").disabled = res.partial || state.page >= n - 1;
+  state.shownPage = p;
+  fitPreview();
+}
+
+function fitPreview() {
+  const cv = $("pv"), p = state.shownPage;
+  if (!p || cv.hidden) return;
+  const dpmm = +$("dens").value, z = $("zoom").value, st = $("stage");
+  let scale;
+  if (z === "fit") {
+    const cs = getComputedStyle(st);
+    const aw = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ah = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    scale = Math.min(aw / p.w, (window.matchMedia("(max-width: 900px)").matches ? Infinity : ah / p.h));
+  } else scale = (96 / 25.4) / dpmm * +z;   // 1 mm = 3,78 px CSS no "tamanho real"
+  cv.style.width = Math.max(1, Math.floor(p.w * scale)) + "px";
+  cv.style.height = Math.max(1, Math.floor(p.h * scale)) + "px";
+  cv.style.imageRendering = scale >= 1.5 ? "pixelated" : "auto";
+}
+
+function goPage(d, abs) {
+  const res = currentResult(); if (!res) return;
+  const n = res.pages.length;
+  state.page = Math.max(0, Math.min(n - 1, abs !== undefined ? abs : state.page + d));
+  showPage(res);
+}
+
+// ---------- PDF ----------
+async function download() {
+  if (!state.files.length) { $("file").click(); return; }
+  const opt = options();
+  if (!opt) { alert("Largura, altura ou espaço entre colunas inválidos."); return; }
+  $("go").disabled = true; $("links").innerHTML = "";
+  const msgs = [], gen = state.gen;
+  try {
+    for (let i = 0; i < state.files.length; i++) {
+      const name = state.files[i].name, outName = name.replace(/\.[^.]*$/, "") + ".pdf";
+      try {
+        const res = await getResult(i, opt, (k, n) => { $("prog").max = n; $("prog").value = k; $("status").textContent = `[${i + 1}/${state.files.length}] ${name}: etiqueta ${k} de ${n}...`; });
+        $("status").textContent = `[${i + 1}/${state.files.length}] ${name}: montando o PDF...`;
+        const blob = await buildPdf(res, (k, n) => { $("prog").max = n; $("prog").value = k; }, () => gen !== state.gen);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = outName; a.textContent = "⬇ " + outName;
+        $("links").appendChild(a); a.click();
+        let m = `${name}: ${res.labels} etiqueta(s) em ${res.pages.length} página(s) → ${outName}`;
+        if (res.unsupported.length) m += `  (ignorados: ${res.unsupported.join(", ")})`;
+        msgs.push(m);
+      } catch (e) {
+        if (e instanceof Cancelled) { msgs.push(`${name}: cancelado (as opções mudaram durante a geração).`); break; }
+        msgs.push(`${name}: ERRO - ${e.message}`);
+      }
+    }
+  } finally {
+    $("status").textContent = msgs.join("\n");
+    $("prog").value = $("prog").max;
+    $("go").disabled = false;
+  }
 }
 
 function initUI() {
   detectFonts();
   for (const p of PRESETS) { const o = document.createElement("option"); o.textContent = p[0]; $("preset").appendChild(o); }
+  loadCfg();
   $("preset").addEventListener("change", applyPreset);
-  for (const id of ["w", "h"]) $(id).addEventListener("input", () => { $("preset").value = "Personalizado"; updatePage(); });
-  for (const id of ["unit", "gap"]) $(id).addEventListener("input", updatePage);
-  document.querySelectorAll("input[name=cols]").forEach(r => r.addEventListener("change", updatePage));
+  for (const id of ["w", "h"]) $(id).addEventListener("input", () => { $("preset").value = "Personalizado"; settingsChanged(); });
+  for (const id of ["unit", "dens", "rot"]) $(id).addEventListener("change", () => settingsChanged());
+  $("gap").addEventListener("input", () => settingsChanged());
+  document.querySelectorAll("input[name=cols]").forEach(r => r.addEventListener("change", () => settingsChanged()));
   const drop = $("drop"), inp = $("file");
   drop.addEventListener("click", () => inp.click());
-  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") inp.click(); });
-  inp.addEventListener("change", () => setFiles(inp.files));
-  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); setFiles(e.dataTransfer.files); });
-  $("go").addEventListener("click", run);
-  loadCfg();
+  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
+  inp.addEventListener("change", () => { setFiles(inp.files); inp.value = ""; });
+  // arrastar em qualquer lugar da janela
+  let dragDepth = 0;
+  window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; drop.classList.add("over"); });
+  window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; drop.classList.remove("over"); } });
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; drop.classList.remove("over"); setFiles(e.dataTransfer.files); });
+  $("go").addEventListener("click", download);
+  $("pvfile").addEventListener("change", e => { state.fileIdx = +e.target.value; state.page = 0; preview(); });
+  $("pvfirst").addEventListener("click", () => goPage(0, 0));
+  $("pvprev").addEventListener("click", () => goPage(-1));
+  $("pvnext").addEventListener("click", () => goPage(1));
+  $("pvlast").addEventListener("click", () => goPage(0, Infinity));
+  $("zoom").addEventListener("change", () => { saveCfg(); fitPreview(); });
+  window.addEventListener("keydown", e => {
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+    if (e.key === "ArrowRight" || e.key === "PageDown") goPage(1);
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") goPage(-1);
+    else if (e.key === "Home") goPage(0, 0);
+    else if (e.key === "End") goPage(0, Infinity);
+  });
+  new ResizeObserver(() => fitPreview()).observe($("stage"));
+  $("pvfirst").disabled = $("pvprev").disabled = $("pvnext").disabled = $("pvlast").disabled = true;
 }
 
 // exposto para testes
-window.ZPL = { convertZpl, Renderer, splitLabels, splitRow, QR, decodeFile };
+window.ZPL = { convertZpl, renderPages, buildPdf, Renderer, splitLabels, splitRow, QR, decodeFile, setFiles, state };
 initUI();
 </script>
 </body>
