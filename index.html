@@ -53,7 +53,7 @@
   .pv-bar { display:flex; align-items:center; gap:8px; padding:8px 16px; background:#f6f7f9; border-bottom:1px solid var(--b); flex-wrap:wrap; }
   .pv-bar button { font:inherit; min-width:32px; padding:3px 10px; border:1px solid var(--b); border-radius:6px; background:#fff; cursor:pointer; }
   .pv-bar button:disabled { opacity:.4; cursor:default; }
-  #pvpage { min-width:120px; text-align:center; font-variant-numeric: tabular-nums; }
+  #pvpage { font-weight:600; }
   #pvinfo { color:var(--mut); font-size:13px; margin-left:8px; }
   .pv-bar .sp { flex:1; }
   .pv-stage { flex:1; min-height:0; overflow:auto; display:flex; padding:28px; }
@@ -127,11 +127,7 @@
   <section class="preview" aria-label="Pré-visualização">
     <div class="pv-bar">
       <select id="pvfile" hidden aria-label="Arquivo na prévia"></select>
-      <button id="pvfirst" title="Primeira página">⏮</button>
-      <button id="pvprev" title="Página anterior (←)">◀</button>
-      <span id="pvpage">–</span>
-      <button id="pvnext" title="Próxima página (→)">▶</button>
-      <button id="pvlast" title="Última página">⏭</button>
+      <span id="pvpage">Prévia da 1ª página</span>
       <span id="pvinfo"></span>
       <span class="sp"></span>
       <label class="hint" for="zoom">Zoom</label>
@@ -144,7 +140,7 @@
     </div>
     <div class="pv-stage" id="stage">
       <div id="pvempty"><span class="big">🏷️</span>A prévia das etiquetas aparece aqui.<br>
-        <span class="hint">Escolha um arquivo à esquerda. A prévia acompanha as opções que você muda.</span></div>
+        <span class="hint">Escolha um arquivo à esquerda. A prévia mostra a 1ª página e acompanha as opções que você muda.</span></div>
       <canvas id="pv" hidden></canvas>
     </div>
   </section>
@@ -825,8 +821,8 @@ const tick = () => {
 };
 class Cancelled extends Error {}
 
-/** Renderiza todas as páginas (guardadas em 1 bit, leves) — usadas na prévia e no PDF. */
-async function renderPages(text, opt, progress, isCancelled = () => false) {
+/** Renderiza as páginas (guardadas em 1 bit). maxPages limita (a prévia usa só 1). */
+async function renderPages(text, opt, progress, isCancelled = () => false, maxPages = Infinity) {
   const { dpmm, wMm, hMm, rotation = 0, columns = 1, gapMm = 0 } = opt;
   const W = Math.round(wMm * dpmm), H = Math.round(hMm * dpmm), gap = Math.round(gapMm * dpmm);
   const r = new Renderer(dpmm, W * 4, H);
@@ -844,16 +840,19 @@ async function renderPages(text, opt, progress, isCancelled = () => false) {
       pages.push({ w: final.width, h: final.height, bits: canvasTo1bit(final), used: items.length });
     }
   };
+  let complete = true;
   for (let k = 0; k < blocks.length; k++) {
     if (isCancelled()) throw new Cancelled();
     const img = await r.renderLabel(blocks[k]);
     const parts = splitRow(img, W);
-    for (let c = 0; c < r.copies; c++) { queue.push(...parts); nLabels += parts.length; flush(false); }
-    if (progress) progress(k + 1, blocks.length, pages, { W, H, gap, columns, rotation, dpmm, PW });
+    for (let c = 0; c < r.copies && pages.length < maxPages; c++) { queue.push(...parts); nLabels += parts.length; flush(false); }
+    if (progress) progress(k + 1, blocks.length);
+    if (pages.length >= maxPages) { complete = k === blocks.length - 1 && !queue.length; break; }
     await tick();
   }
-  flush(true);
-  return { pages, labels: nLabels, unsupported: [...r.unsupported].sort(),
+  if (pages.length < maxPages) flush(true);
+  pages.length = Math.min(pages.length, maxPages);
+  return { pages, labels: nLabels, unsupported: [...r.unsupported].sort(), blocks: blocks.length, complete,
            layout: { W, H, gap, columns, rotation, dpmm, PW } };
 }
 
@@ -913,7 +912,7 @@ const $ = id => document.getElementById(id);
 const fmt = v => String(+(+v).toFixed(2)).replace(".", ",");
 const num = s => parseFloat(String(s).trim().replace(",", "."));
 
-const state = { files: [], texts: [], cache: new Map(), gen: 0, fileIdx: 0, page: 0, busy: false };
+const state = { files: [], texts: [], cache: new Map(), gen: 0, fileIdx: 0, busy: false };
 
 function cols() { return +document.querySelector("input[name=cols]:checked").value; }
 function sizes() {
@@ -961,7 +960,7 @@ async function setFiles(list) {
   if (!fs.length) return;
   state.files = fs;
   state.texts = await Promise.all(fs.map(async f => decodeFile(await f.arrayBuffer())));
-  state.fileIdx = 0; state.page = 0;
+  state.fileIdx = 0;
   $("fileinfo").textContent = fs.length === 1 ? fs[0].name : `${fs.length} arquivos selecionados`;
   const sel = $("pvfile"); sel.innerHTML = "";
   fs.forEach((f, i) => { const o = document.createElement("option"); o.value = i; o.textContent = f.name; sel.appendChild(o); });
@@ -997,35 +996,22 @@ async function preview() {
   const gen = state.gen, i = state.fileIdx;
   $("pvbusy").classList.add("on");
   try {
-    let shown = false;
-    const res = await getResult(i, opt, (k, n, pages, layout) => {
-      if (gen !== state.gen) return;
-      $("prog").max = n; $("prog").value = k;
-      // mostra a página atual assim que ela fica pronta, sem esperar o arquivo todo
-      if (!shown && pages.length > state.page) {
-        shown = true;
-        showPage({ pages, labels: 0, layout, partial: true });
-      }
-      if (shown) $("pvpage").textContent = `Página ${state.page + 1} de ${pages.length}…`;
-      $("status").textContent = `Gerando prévia: etiqueta ${k} de ${n}...`;
-    });
+    // a prévia processa só o necessário para a 1ª página; o arquivo inteiro só ao baixar o PDF
+    const res = await renderPages(state.texts[i], opt, null, () => gen !== state.gen, 1);
     if (gen !== state.gen) return;
-    state.page = Math.min(state.page, res.pages.length - 1);
+    if (!res.pages.length) throw new Error("O arquivo não gerou nenhuma página.");
     showPage(res);
-    let m = `${state.files[i].name}: ${res.labels} etiqueta(s) em ${res.pages.length} página(s).`;
+    let m = `${state.files[i].name}: ${res.blocks} bloco(s) de etiqueta no arquivo. Clique em Baixar PDF para gerar todas as páginas.`;
     if (res.unsupported.length) m += `\nComandos ignorados: ${res.unsupported.join(", ")}`;
     $("status").textContent = m;
+    $("prog").value = 0;
   } catch (e) {
     if (!(e instanceof Cancelled)) { $("status").textContent = "ERRO: " + e.message; console.error(e); }
   } finally { if (gen === state.gen) $("pvbusy").classList.remove("on"); }
 }
 
-function currentResult() { const opt = options(); return opt ? state.cache.get(cacheKey(state.fileIdx, opt)) : null; }
-
 function showPage(res) {
-  res = res || currentResult();
-  if (!res) return;
-  const n = res.pages.length, p = res.pages[state.page], L = res.layout, cv = $("pv");
+  const p = res.pages[0], L = res.layout, cv = $("pv");
   bitsToCanvas(p, cv);
   // guias só na prévia: contorno de cada etiqueta e espaço entre colunas
   if (!L.rotation) {
@@ -1040,10 +1026,7 @@ function showPage(res) {
     x.restore();
   }
   cv.hidden = false; $("pvempty").hidden = true;
-  $("pvpage").textContent = `Página ${state.page + 1} de ${n}`;
-  $("pvinfo").textContent = `${fmt(p.w / L.dpmm)} × ${fmt(p.h / L.dpmm)} mm` + (res.partial ? "" : ` · ${res.labels} etiqueta(s)`);
-  $("pvfirst").disabled = $("pvprev").disabled = res.partial || state.page === 0;
-  $("pvlast").disabled = $("pvnext").disabled = res.partial || state.page >= n - 1;
+  $("pvinfo").textContent = `Página de ${fmt(p.w / L.dpmm)} × ${fmt(p.h / L.dpmm)} mm`;
   state.shownPage = p;
   fitPreview();
 }
@@ -1062,13 +1045,6 @@ function fitPreview() {
   cv.style.width = Math.max(1, Math.floor(p.w * scale)) + "px";
   cv.style.height = Math.max(1, Math.floor(p.h * scale)) + "px";
   cv.style.imageRendering = scale >= 1.5 ? "pixelated" : "auto";
-}
-
-function goPage(d, abs) {
-  const res = currentResult(); if (!res) return;
-  const n = res.pages.length;
-  state.page = Math.max(0, Math.min(n - 1, abs !== undefined ? abs : state.page + d));
-  showPage(res);
 }
 
 // ---------- PDF ----------
@@ -1123,21 +1099,9 @@ function initUI() {
   window.addEventListener("dragover", e => e.preventDefault());
   window.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; drop.classList.remove("over"); setFiles(e.dataTransfer.files); });
   $("go").addEventListener("click", download);
-  $("pvfile").addEventListener("change", e => { state.fileIdx = +e.target.value; state.page = 0; preview(); });
-  $("pvfirst").addEventListener("click", () => goPage(0, 0));
-  $("pvprev").addEventListener("click", () => goPage(-1));
-  $("pvnext").addEventListener("click", () => goPage(1));
-  $("pvlast").addEventListener("click", () => goPage(0, Infinity));
+  $("pvfile").addEventListener("change", e => { state.fileIdx = +e.target.value; preview(); });
   $("zoom").addEventListener("change", () => { saveCfg(); fitPreview(); });
-  window.addEventListener("keydown", e => {
-    if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
-    if (e.key === "ArrowRight" || e.key === "PageDown") goPage(1);
-    else if (e.key === "ArrowLeft" || e.key === "PageUp") goPage(-1);
-    else if (e.key === "Home") goPage(0, 0);
-    else if (e.key === "End") goPage(0, Infinity);
-  });
   new ResizeObserver(() => fitPreview()).observe($("stage"));
-  $("pvfirst").disabled = $("pvprev").disabled = $("pvnext").disabled = $("pvlast").disabled = true;
 }
 
 // exposto para testes
